@@ -1,0 +1,16 @@
+services:
+  wa-keuangan-bot:
+    build: .
+    container_name: wa-keuangan-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - AUTH_DIR=/data/auth_info
+      - DATA_DIR=/data/state
+      - PORT=8080
+    volumes:
+      - ./auth_info:/data/auth_info
+      - ./data:/data/state
+    ports:
+      - "8080:8080"
