@@ -1,12 +1,13 @@
 FROM node:22-alpine
 
-# Chromium headless + FFmpeg + LibreOffice headless (Konversi Word/PPT/Excel <-> PDF 24/7)
+# Chromium headless + FFmpeg + LibreOffice headless (termasuk libreoffice-draw untuk PDF import)
 RUN apk add --no-cache \
   chromium \
   ffmpeg \
   libreoffice-writer \
   libreoffice-calc \
   libreoffice-impress \
+  libreoffice-draw \
   libreoffice-common \
   nss \
   freetype \

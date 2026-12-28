@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PDFDocument } from 'pdf-lib';
 import { Jimp } from 'jimp';
@@ -122,12 +122,88 @@ export function detectConversionIntent(rawText, { mediaKind = '', fileName = '' 
 }
 
 export class FileConverter {
-  constructor({ config = {}, execFileImpl = execFileAsync } = {}) {
+  constructor({ config = {}, execFileImpl = null } = {}) {
     this.config = config;
-    this.execFile = execFileImpl;
+    this.execFile = execFileImpl || execFileAsync;
+    this.hasCustomExec = typeof execFileImpl === 'function';
     this.libreOfficePath = process.env.LIBREOFFICE_PATH || '';
     this._checked = false;
     this._available = false;
+  }
+
+  /**
+   * Jalankan proses LibreOffice dengan process-group isolation (detached) agar saat timeout
+   * seluruh proses turunan (soffice + oosplash + soffice.bin) benar-benar mati bersih tanpa pernah hang!
+   */
+  runProcessWithHardTimeout(bin, args, { timeoutMs = 120_000, env = process.env } = {}) {
+    if (this.hasCustomExec) {
+      return this.execFile(bin, args, { timeout: timeoutMs, env });
+    }
+    return new Promise((resolve, reject) => {
+      const isWin = process.platform === 'win32';
+      const child = spawn(bin, args, {
+        env,
+        detached: !isWin,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+
+      child.stdout?.on('data', (d) => {
+        if (stdout.length < 16_000) stdout += d.toString();
+      });
+      child.stderr?.on('data', (d) => {
+        if (stderr.length < 16_000) stderr += d.toString();
+      });
+
+      const killTree = () => {
+        try {
+          if (!isWin && child.pid) {
+            process.kill(-child.pid, 'SIGKILL');
+          } else {
+            child.kill('SIGKILL');
+          }
+        } catch {
+          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        }
+      };
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        killTree();
+        const err = new Error(`Konversi melebihi batas waktu (${Math.round(timeoutMs / 1000)} detik).`);
+        err.code = 'ETIMEDOUT';
+        reject(err);
+      }, timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+
+      child.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+
+      child.on('close', (code, signal) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (code === 0) {
+          resolve({ stdout, stderr });
+        } else {
+          const err = new Error(
+            signal === 'SIGKILL' || code === 137
+              ? 'Memori server (RAM) tidak cukup untuk mengonversi file sebesar ini sekaligus.'
+              : `LibreOffice gagal (kode ${code ?? signal})${stderr ? `: ${stderr.trim().slice(0, 200)}` : ''}`
+          );
+          err.exitCode = code;
+          err.signal = signal;
+          reject(err);
+        }
+      });
+    });
   }
 
   async isLibreOfficeAvailable() {
@@ -199,11 +275,22 @@ export class FileConverter {
       }
       args.push('--convert-to', targetExt, '--outdir', outDir, inputPath);
 
-      await this.execFile(this.libreOfficePath, args, {
-        timeout: 180_000,
-        maxBuffer: 20 * 1024 * 1024,
-        env: { ...process.env, HOME: tmpDir }
-      });
+      console.log(`[CONVERTER] Menjalankan LibreOffice (${origExt} -> .${targetExt}, ${Math.round(buffer.length / 1024)} KB)...`);
+      try {
+        await this.runProcessWithHardTimeout(this.libreOfficePath, args, {
+          timeoutMs: 120_000,
+          env: { ...process.env, HOME: tmpDir }
+        });
+      } catch (err) {
+        const sizeMb = (buffer.length / (1024 * 1024)).toFixed(1);
+        console.error(`[CONVERTER] Gagal (${origExt} -> .${targetExt}, ${sizeMb} MB):`, err?.message || err);
+        if (targetExt === 'docx' && buffer.length > 5 * 1024 * 1024) {
+          throw new Error(
+            `${err?.message || 'Konversi gagal.'} File PDF ini cukup besar (${sizeMb} MB). Coba pisah dulu per bagian (mis. reply file lalu ketik *"ambil halaman 1-30"*) lalu ubah ke Word agar tidak kehabisan RAM server!`
+          );
+        }
+        throw err;
+      }
 
       const outFiles = fs.readdirSync(outDir).filter((f) => f.toLowerCase().endsWith(`.${targetExt.toLowerCase()}`));
       if (outFiles.length === 0) {
@@ -211,6 +298,7 @@ export class FileConverter {
       }
 
       const outBuffer = fs.readFileSync(path.join(outDir, outFiles[0]));
+      console.log(`[CONVERTER] Berhasil: ${base}.${targetExt} (${Math.max(1, Math.round(outBuffer.length / 1024))} KB)`);
       return {
         buffer: outBuffer,
         fileName: `${base}.${targetExt}`,

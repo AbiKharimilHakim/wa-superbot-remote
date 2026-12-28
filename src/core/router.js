@@ -77,6 +77,7 @@ export class SuperBotRouter {
     opportunitiesHub = null,
     creativeStudio = null,
     searchWebFn = null,
+    sendTextToChat = null,
     sendDocumentToChat = null,
     sendImageToChat = null,
     sendVideoToChat = null,
@@ -99,6 +100,7 @@ export class SuperBotRouter {
     this.opportunitiesHub = opportunitiesHub;
     this.creativeStudio = creativeStudio;
     this.searchWebFn = searchWebFn || ((q) => freeWebSearch(q, { maxItems: 6 }));
+    this.sendTextToChat = sendTextToChat;
     this.sendDocumentToChat = sendDocumentToChat;
     this.sendImageToChat = sendImageToChat;
     this.sendVideoToChat = sendVideoToChat;
@@ -3297,6 +3299,22 @@ export class SuperBotRouter {
 
       if (hasDirectMedia || hasQuotedMedia) {
         this.rememberRecentMedia(chatJid, downloaded);
+      }
+
+      // Kirim notifikasi proses instan agar user langsung tahu bot sedang bekerja (terutama file >1 MB)
+      if (this.sendTextToChat && ['to_pdf', 'to_docx', 'to_mp3', 'compress_video', 'video_subtitle'].includes(detected.intent)) {
+        const sizeMb = (downloaded.buffer.length / (1024 * 1024)).toFixed(1);
+        const labelMap = {
+          to_pdf: 'PDF',
+          to_docx: 'Word (.docx)',
+          to_mp3: 'Audio MP3',
+          compress_video: 'Video 720p',
+          video_subtitle: 'Video Auto-Subtitle'
+        };
+        await this.sendTextToChat(
+          chatJid,
+          `⏳ Sedang mengonversi *${downloaded.fileName || 'file'}* (${sizeMb} MB) ke *${labelMap[detected.intent]}* secara 1:1 tanpa mengubah isi... mohon tunggu sebentar ya bosku!`
+        ).catch(() => {});
       }
 
       const out = await this.creativeStudio.converter.convertByIntent({

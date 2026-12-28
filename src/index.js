@@ -360,6 +360,11 @@ router = new SuperBotRouter({
   academicHub,
   opportunitiesHub,
   creativeStudio,
+  sendTextToChat: async (chatJid, text) => {
+    if (activeSock && waConnectionState === 'connected') {
+      await sendTextMessage(activeSock, chatJid, text);
+    }
+  },
   sendDocumentToChat: async (chatJid, doc) => {
     if (activeSock && waConnectionState === 'connected') {
       await sendDocumentMessage(activeSock, chatJid, doc);
