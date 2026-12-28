@@ -88,17 +88,18 @@ export function detectConversionIntent(rawText, { mediaKind = '', fileName = '' 
 
   // 2. PDF -> Word (.docx)
   if (
-    /(?:ubah|rubah|ganti|jadi(?:in|kan)?|convert|konversi|export|ekspor|trans)?\s*(?:pdf\s*)?(?:ke|jadi|to|->|→)\s*(?:word|docx|doc)\b/i.test(lower) ||
-    /\bpdf\s*(?:ke|to|->|→)\s*(?:word|docx|doc)\b/i.test(lower)
+    /(?:ubah|rubah|ganti|jadi(?:in|kan)?|convert|konversi|export|ekspor|simpan|save|trans)\b.{0,45}\b(?:word|docx|\.docx)\b/i.test(lower) ||
+    /\b(?:ke|jadi|to|->|→)\s*(?:word|docx|\.docx)\b/i.test(lower) ||
+    (mediaKind === 'document' && /^(?:word|docx)(?:\s+(?:aja|saja|dong|ya))?$/i.test(lower))
   ) {
     return { intent: 'to_docx' };
   }
 
   // 3. Office / Gambar -> PDF
   if (
-    /(?:ubah|rubah|ganti|jadi(?:in|kan)?|convert|konversi|export|ekspor|cetak)?\s*(?:file|dokumen|word|docx|doc|ppt|pptx|slide|excel|xlsx|foto|gambar|image|ini)?\s*(?:ke|jadi|to|->|→)\s*pdf\b/i.test(lower) ||
-    /^(?:convert|konversi|jadiin|jadikan|ubah|rubah)\s+pdf$/i.test(lower) ||
-    (mediaKind && /^(?:pdf|ke\s+pdf|jadi\s+pdf)$/i.test(lower))
+    /(?:ubah|rubah|ganti|jadi(?:in|kan)?|convert|konversi|export|ekspor|cetak|simpan|save)\b.{0,45}\bpdf\b/i.test(lower) ||
+    /\b(?:ke|jadi|to|->|→)\s*pdf\b/i.test(lower) ||
+    (mediaKind && /^pdf(?:\s+(?:aja|saja|dong|ya))?$/i.test(lower))
   ) {
     if (mediaKind === 'image') return { intent: 'image_to_pdf' };
     return { intent: 'to_pdf' };
@@ -199,7 +200,8 @@ export class FileConverter {
       args.push('--convert-to', targetExt, '--outdir', outDir, inputPath);
 
       await this.execFile(this.libreOfficePath, args, {
-        timeout: 60_000,
+        timeout: 180_000,
+        maxBuffer: 20 * 1024 * 1024,
         env: { ...process.env, HOME: tmpDir }
       });
 

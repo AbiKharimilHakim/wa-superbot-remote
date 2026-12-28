@@ -104,6 +104,33 @@ export class SuperBotRouter {
     this.sendVideoToChat = sendVideoToChat;
     this.sendAudioToChat = sendAudioToChat;
     this.getConnectionState = getConnectionState || (() => 'unknown');
+    this.lastMediaByChat = new Map(); // cache file terakhir per chat (15 menit) untuk konversi 1:1 akurat
+  }
+
+  rememberRecentMedia(chatJid, media) {
+    if (!chatJid || !media?.buffer) return;
+    if (media.buffer.length > 25 * 1024 * 1024) return;
+    this.lastMediaByChat.set(chatJid, {
+      buffer: Buffer.from(media.buffer),
+      fileName: media.fileName || 'file',
+      mimeType: media.mimeType || 'application/octet-stream',
+      kind: media.kind || 'document',
+      expiresAt: Date.now() + 15 * 60_000
+    });
+    if (this.lastMediaByChat.size > 12) {
+      const oldestKey = this.lastMediaByChat.keys().next().value;
+      this.lastMediaByChat.delete(oldestKey);
+    }
+  }
+
+  getRecentMedia(chatJid) {
+    const entry = this.lastMediaByChat.get(chatJid);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.lastMediaByChat.delete(chatJid);
+      return null;
+    }
+    return entry;
   }
 
   /**
@@ -1266,7 +1293,42 @@ export class SuperBotRouter {
       return { ok: true, removed };
     }
 
-    // ===================== TAHAP 5: CREATIVE STUDIO TOOLS (ANTI-SLOP + STYLE MATCH) =====================
+    // ===================== TAHAP 5: KONVERTER FILE 1:1 & CREATIVE STUDIO =====================
+    if (name === 'file_convert') {
+      if (!this.creativeStudio?.converter) return { ok: false, error: 'Modul Konverter File tidak aktif.' };
+      const sourceMedia =
+        (ctx?.sourceMedia?.buffer ? ctx.sourceMedia : null) ||
+        this.getRecentMedia(chatJid);
+      if (!sourceMedia?.buffer) {
+        return { ok: false, error: 'Belum ada file yang ditemukan untuk dikonversi. Silakan kirim atau reply file aslinya lalu ketik "ubah ke pdf" / "ubah ke word".' };
+      }
+      const fmtMap = {
+        pdf: sourceMedia.kind === 'image' ? 'image_to_pdf' : 'to_pdf',
+        docx: 'to_docx',
+        split_pdf: 'split_pdf',
+        mp3: 'to_mp3',
+        compress_video: 'compress_video'
+      };
+      const intent = fmtMap[String(args.targetFormat || '').toLowerCase()];
+      if (!intent) return { ok: false, error: `Format target "${args.targetFormat}" tidak didukung.` };
+      try {
+        const out = await this.creativeStudio.converter.convertByIntent({
+          intent,
+          pageSpec: args.pageSpec || '',
+          media: sourceMedia,
+          videoEngine: this.creativeStudio.video
+        });
+        await this.deliverConvertedFile(chatJid, out);
+        return {
+          ok: true,
+          fileName: out.fileName,
+          directReply: `✅ Konversi persis 1:1 selesai tanpa mengubah isi! File *${out.fileName}* (${out.sizeKb || '?'} KB) sudah dikirim ke chat ini.`
+        };
+      } catch (err) {
+        return { ok: false, error: err?.message || String(err) };
+      }
+    }
+
     const refMedia = ctx?.referenceMedia?.kind === 'image' ? ctx.referenceMedia : null;
 
     if (name === 'creative_generate_pptx') {
@@ -1725,7 +1787,7 @@ export class SuperBotRouter {
         text: prompt,
         media,
         modeName: MENU_MODES[this.menuManager.getActiveMode(chatJid)]?.name,
-        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: media, userText: trimmed })
+        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: media, sourceMedia: media, userText: trimmed })
       });
     } finally {
       media?.cleanup?.();
@@ -3198,31 +3260,43 @@ export class SuperBotRouter {
   }
 
   /**
-   * Jalur cepat konversi file (Word/PPT/Excel/Foto <-> PDF, Pisah PDF, Video -> MP3/Kompres)
-   * dari lampiran langsung ATAU dari file yang di-reply (quotedMessage). Aman untuk DM maupun Grup!
+   * Jalur cepat konversi file 1:1 (Word/PPT/Excel/Foto <-> PDF, Pisah PDF, Video -> MP3/Kompres)
+   * dari lampiran langsung, file yang di-reply (quotedMessage), ATAU file terakhir yang dikirim di chat (cache 15 menit).
+   * Aman untuk DM maupun Grup — 100% konversi mesin (LibreOffice/pdf-lib/FFmpeg) tanpa pernah ditulis ulang AI!
    */
   async tryHandleFileConversion({ chatJid, text, inspected, downloadMedia, downloadQuotedMedia }) {
     if (!this.creativeStudio?.converter || !text) return null;
 
     const hasDirectMedia = Boolean(inspected?.hasMedia);
     const hasQuotedMedia = Boolean(inspected?.quoted?.hasMedia);
-    if (!hasDirectMedia && !hasQuotedMedia) return null;
+    const recentMedia = !hasDirectMedia && !hasQuotedMedia ? this.getRecentMedia(chatJid) : null;
+    if (!hasDirectMedia && !hasQuotedMedia && !recentMedia) return null;
 
     const targetMeta = hasDirectMedia
       ? { mediaKind: inspected.kind, fileName: inspected.fileName || '' }
-      : { mediaKind: inspected.quoted.media?.kind || '', fileName: inspected.quoted.media?.fileName || '' };
+      : hasQuotedMedia
+        ? { mediaKind: inspected.quoted.media?.kind || '', fileName: inspected.quoted.media?.fileName || '' }
+        : { mediaKind: recentMedia.kind || '', fileName: recentMedia.fileName || '' };
 
     const detected = detectConversionIntent(text, targetMeta);
     if (!detected) return null;
 
     let downloaded = null;
     try {
-      downloaded = hasDirectMedia
-        ? (typeof downloadMedia === 'function' ? await downloadMedia() : null)
-        : (typeof downloadQuotedMedia === 'function' ? await downloadQuotedMedia() : null);
+      if (hasDirectMedia) {
+        downloaded = typeof downloadMedia === 'function' ? await downloadMedia() : null;
+      } else if (hasQuotedMedia) {
+        downloaded = typeof downloadQuotedMedia === 'function' ? await downloadQuotedMedia() : null;
+      } else {
+        downloaded = { ok: true, ...recentMedia, cleanup: () => {} };
+      }
 
       if (!downloaded?.ok) {
         return `⚠️ ${downloaded?.reason || 'Gagal mengunduh file yang akan dikonversi.'}`;
+      }
+
+      if (hasDirectMedia || hasQuotedMedia) {
+        this.rememberRecentMedia(chatJid, downloaded);
       }
 
       const out = await this.creativeStudio.converter.convertByIntent({
@@ -3344,6 +3418,7 @@ export class SuperBotRouter {
       if (!downloaded.ok) {
         return `⚠️ ${downloaded.reason}`;
       }
+      this.rememberRecentMedia(chatJid, downloaded);
       return this.menuManager.stageDroppedMedia(chatJid, { media: downloaded, inspected });
     }
 
@@ -3395,8 +3470,8 @@ export class SuperBotRouter {
       }
     }
 
-    // 8b. Jalur Cepat Konversi File (Word/PPT/Excel/Foto <-> PDF, Pisah PDF, Video -> MP3/Kompres)
-    if (text && (inspected.hasMedia || inspected.quoted?.hasMedia)) {
+    // 8b. Jalur Cepat Konversi File 1:1 (langsung dari file lampiran, file yang di-reply, ATAU file terakhir di chat)
+    if (text && (inspected.hasMedia || inspected.quoted?.hasMedia || this.getRecentMedia(chatJid))) {
       const convResult = await this.tryHandleFileConversion({
         chatJid,
         text,
@@ -3418,11 +3493,13 @@ export class SuperBotRouter {
           return `⚠️ ${res.reason}`;
         }
         downloadedMedia = res;
+        this.rememberRecentMedia(chatJid, downloadedMedia);
       } else if (inspected.quoted?.hasMedia && typeof downloadQuotedMedia === 'function') {
         // Izinkan swipe-reply foto referensi untuk dipakai Style-Match Poster/PPT/Video/Word!
         const res = await downloadQuotedMedia();
         if (res?.ok) {
           downloadedMedia = res;
+          this.rememberRecentMedia(chatJid, downloadedMedia);
         }
       }
 
@@ -3443,7 +3520,7 @@ export class SuperBotRouter {
         modeName: MENU_MODES[activeMode]?.name,
         location: inspected.location,
         contacts: inspected.contacts,
-        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: downloadedMedia, userText: text })
+        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: downloadedMedia, sourceMedia: downloadedMedia, userText: text })
       });
     } finally {
       downloadedMedia?.cleanup?.();
@@ -3468,8 +3545,8 @@ export class SuperBotRouter {
       return blocked.message;
     }
 
-    // Cek jalur cepat Konversi File Aman di Grup (Word/PPT/Excel/Foto <-> PDF, Pisah PDF, Video -> MP3/Kompres)
-    if (cleanedText && (inspected?.hasMedia || inspected?.quoted?.hasMedia)) {
+    // Cek jalur cepat Konversi File 1:1 Aman di Grup (lampiran, file di-reply, atau file terakhir di grup)
+    if (cleanedText && (inspected?.hasMedia || inspected?.quoted?.hasMedia || this.getRecentMedia(groupJid))) {
       const convResult = await this.tryHandleFileConversion({
         chatJid: groupJid,
         text: cleanedText,
@@ -3492,11 +3569,13 @@ export class SuperBotRouter {
         const res = await downloadMedia();
         if (res?.ok) {
           downloadedMedia = res;
+          this.rememberRecentMedia(groupJid, downloadedMedia);
         }
       } else if (inspected?.quoted?.hasMedia && typeof downloadQuotedMedia === 'function') {
         const res = await downloadQuotedMedia();
         if (res?.ok) {
           downloadedMedia = res;
+          this.rememberRecentMedia(groupJid, downloadedMedia);
         }
       }
 
@@ -3514,6 +3593,28 @@ export class SuperBotRouter {
           }
           if (toolName === 'check_link_safety') {
             return { ok: true, ...analyzeLinkHeuristics(toolArgs?.textOrUrl || '') };
+          }
+          if (toolName === 'file_convert') {
+            if (!this.creativeStudio?.converter) return { ok: false, error: 'Modul Konverter File tidak aktif.' };
+            const src = (downloadedMedia?.buffer ? downloadedMedia : null) || this.getRecentMedia(groupJid);
+            if (!src?.buffer) return { ok: false, error: 'Tidak ada file yang ditemukan untuk dikonversi. Reply file aslinya sambil tag saya ya!' };
+            const fmtMap = {
+              pdf: src.kind === 'image' ? 'image_to_pdf' : 'to_pdf',
+              docx: 'to_docx',
+              split_pdf: 'split_pdf',
+              mp3: 'to_mp3',
+              compress_video: 'compress_video'
+            };
+            const intent = fmtMap[String(toolArgs?.targetFormat || '').toLowerCase()];
+            if (!intent) return { ok: false, error: 'Format target tidak didukung.' };
+            const out = await this.creativeStudio.converter.convertByIntent({
+              intent,
+              pageSpec: toolArgs?.pageSpec || '',
+              media: src,
+              videoEngine: this.creativeStudio.video
+            });
+            await this.deliverConvertedFile(groupJid, out);
+            return { ok: true, fileName: out.fileName, directReply: `✅ Konversi 1:1 selesai tanpa mengubah isi! File *${out.fileName}* sudah dikirim ke grup.` };
           }
           // Creative Studio aman di grup (pakai tema editorial netral atau Style-Match dari foto referensi yang dikirim/di-reply!)
           const neutralBrandKit = {

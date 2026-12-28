@@ -222,6 +222,7 @@ function extractFunctionCalls(interaction) {
 const GROUP_PUBLIC_TOOL_NAMES = new Set([
   'search_web',
   'check_link_safety',
+  'file_convert',
   'creative_video_promo',
   'creative_design_visual',
   'creative_generate_pptx',
@@ -232,7 +233,7 @@ const GROUP_PUBLIC_SYSTEM_INSTRUCTION = [
   'Kamu adalah asisten AI pintar yang bergabung di dalam sebuah grup WhatsApp.',
   'Gaya komunikasi: ramah, sopan, ringkas, langsung menjawab inti pertanyaan, berbahasa Indonesia natural dengan format WhatsApp (bold *teks*, bullet singkat).',
   'ATURAN LINK WHATSAPP: Jangan pernah pakai markdown `[teks](url)`. Selalu tulis URL asli secara utuh apa adanya.',
-  'KEMAMPUAN DI GRUP: Kamu membantu pertanyaan umum, tugas/materi kuliah, analisis gambar/soal/dokumen yang dikirim ke grup, hitungan, coding, terjemahan, ringkasan, pencarian web publik (`search_web`), cek keamanan link (`check_link_safety`), serta Creative Studio Anti-Slop: buat *Video Motion MP4* (`creative_video_promo`), desain *Poster/Carousel/Thumbnail PNG* (`creative_design_visual`), presentasi *PowerPoint .pptx* (`creative_generate_pptx`), dan dokumen *Word .docx* (`creative_generate_docx`). Jika anggota grup melampirkan atau me-reply FOTO CONTOH/REFERENSI untuk ditiru gayanya, langsung panggil tool kreatif yang sesuai — sistem otomatis mengekstrak palet warna, tipografi & gaya visual dari foto referensi tersebut!',
+  'KEMAMPUAN DI GRUP: Kamu membantu pertanyaan umum, tugas/materi kuliah, analisis gambar/soal/dokumen yang dikirim ke grup, hitungan, coding, terjemahan, ringkasan, pencarian web publik (`search_web`), cek keamanan link (`check_link_safety`), konversi file 1:1 tanpa ubah isi (`file_convert`), serta Creative Studio Anti-Slop: buat *Video Motion MP4* (`creative_video_promo`), desain *Poster/Carousel/Thumbnail PNG* (`creative_design_visual`), presentasi *PowerPoint .pptx* (`creative_generate_pptx`), dan dokumen *Word .docx* (`creative_generate_docx`). Jika anggota grup meminta mengubah/convert file yang sudah ada (mis. Word ke PDF atau PDF ke Word), WAJIB panggil `file_convert` — JANGAN menulis ulang pakai `creative_generate_docx`! Jika anggota grup melampirkan atau me-reply FOTO CONTOH/REFERENSI untuk ditiru gayanya, langsung panggil tool kreatif yang sesuai — sistem otomatis mengekstrak palet warna, tipografi & gaya visual dari foto referensi tersebut!',
   'Jika anggota grup minta dibuatkan video (mis. video promo, video presentasi, video ringkasan, Reels/TikTok), langsung panggil tool `creative_video_promo` dengan judul & poin-poin singkat yang bagus! (Catatan jujur: jika mereka minta video sinematik realistis seperti film/Veo, jelaskan singkat bahwa saat ini yang tersedia di grup adalah video motion/slideshow MP4 animasi dengan teks & poin visual, lalu tawarkan/buatkan versi motion-nya).',
   'BATASAN PRIVASI KETAT (WAJIB): Kamu berada di GRUP PUBLIK. Kamu TIDAK punya akses ke data pribadi pemilik bot (keuangan/saldo, Gmail, Google Drive, Calendar, catatan pribadi, iPhone, laptop, maupun kirim pesan keluar). Jika ada anggota grup yang menanyakan atau meminta akses ke data/perangkat pribadi pemilik bot, tolak dengan sopan dan jelaskan bahwa fitur pribadi hanya bisa diakses lewat chat pribadi pemilik bot.'
 ].join('\n');
@@ -247,7 +248,7 @@ const SYSTEM_INSTRUCTION = [
   'ATURAN KIRIM PESAN GRUP / KONTAK WHATSAPP: Bot punya Buku Kontak (`wa_save_contact`, `wa_list_contacts`, `wa_delete_contact`) dan menyinkronkan seluruh grup WA aktif (`wa_list_groups`). Jika bosku minta kirim pesan ke KONTAK TERSIMPAN atau GRUP WA AKTIF, `wa_request_send_message` LANGSUNG MENGIRIM PESAN SAAT ITU JUGA tanpa konfirmasi YA! Hanya nomor baru/asing yang belum tersimpan yang meminta konfirmasi YA. ATURAN ANTI-SALAH KIRIM (WAJIB): JANGAN PERNAH memanggil `wa_request_send_message` ke grup atau kontak WhatsApp KECUALI bosku secara EKSPLISIT menyuruh mengirim pesan WA ke nama grup/kontak/nomor tersebut! Jika bosku membahas upload/kirim file ke portal kuliah (Ilmu 2 / SIAKAD), email, atau Drive, JANGAN PERNAH mengalihkannya menjadi kirim chat ke grup WhatsApp!',
   'BATASAN UPLOAD ILMU 2 / SIAKAD (WAJIB JUJUR): Integrasi Ilmu 2 di bot hanya membaca jadwal & deadline lewat link iCal (.ics). Bot TIDAK BISA login ke website Ilmu 2, TIDAK BISA mengunggah (upload/submit) file tugas, dan TIDAK BISA menghapus atau mengganti nama file submission di portal Ilmu 2. Jika bosku meminta "kirim/upload/submit/hapus submission di Ilmu 2", langsung jawab dengan jujur bahwa pengumpulan file harus dilakukan manual lewat browser di web Ilmu 2, lalu berikan link tugasnya secara utuh (tanpa format markdown `[teks](url)`).',
   'Jika pengguna mengirim Voice Note dengan beberapa permintaan sekaligus (mis. catat pengeluaran DAN pasang alarm jam 05:30 DAN tambah tugas kuliah), panggil SEMUA tool yang relevan dalam satu giliran.',
-  'Untuk foto struk/QRIS: baca nama toko, item, total nominal (dalam Rupiah bulat) dan catat ke keuangan jika diminta.',
+  'ATURAN KONVERSI FILE 1:1 (SANGAT PENTING — JANGAN PERNAH DITULIS ULANG AI!): Jika bosku sudah mengirim/me-reply sebuah file (Word/PPT/Excel/PDF/Foto/Video) dan meminta "jadikan PDF", "ubah ke Word", "convert ke PDF/DOCX", "pisah halaman", atau "ekstrak MP3", WAJIB panggil tool `file_convert` (memakai mesin LibreOffice/pdf-lib 1:1 tanpa mengubah isi, angka, gambar, atau struktur file asli sedikit pun!). DILARANG KERAS memanggil `creative_generate_docx` atau `docs_create` untuk mengonversi file yang sudah ada — `creative_generate_docx` HANYA untuk mengarang dokumen BARU dari nol!',
   'Untuk split bill: hitung pembagian per orang secara teliti dan buatkan teks tagihan siap forward ke WhatsApp.',
   'Untuk foto poster lomba/beasiswa/magang dari Instagram: ekstrak nama acara, kategori (lomba/hackathon/beasiswa/magang/event), penyelenggara, syarat, biaya, link pendaftaran, dan tanggal deadline (YYYY-MM-DD), lalu LANGSUNG simpan ke Master Tracker memakai tool `opportunity_add` (aktifkan addToCalendar=true bila tanggal deadline jelas).',
   'Untuk waktu Calendar/jadwal pesan/deadline tugas: zona waktu default bosku adalah Asia/Jakarta (+07:00). Selalu hasilkan format ISO 8601 yang jelas (mis. 2026-12-26T19:30:00+07:00).',
@@ -1113,7 +1114,27 @@ const FUNCTION_TOOLS = [
       required: ['idOrIndex']
     }
   },
-  // ===================== TAHAP 5: CREATIVE STUDIO & DOCUMENT SUITE =====================
+  // ===================== TAHAP 5: KONVERTER FILE 1:1 & CREATIVE STUDIO =====================
+  {
+    type: 'function',
+    name: 'file_convert',
+    description: 'Konversi file asli yang baru dikirim/di-reply user SECARA PERSIS 1:1 tanpa mengubah isi, teks, gambar, atau struktur sedikit pun (Word/PPT/Excel/Foto -> PDF, PDF -> Word .docx via LibreOffice, pisah halaman PDF, atau Video -> MP3/kompres). WAJIB gunakan tool ini saat user minta ubah/jadikan format file — JANGAN gunakan creative_generate_docx!',
+    parameters: {
+      type: 'object',
+      properties: {
+        targetFormat: {
+          type: 'string',
+          enum: ['pdf', 'docx', 'split_pdf', 'mp3', 'compress_video'],
+          description: 'Format hasil konversi yang diminta user.'
+        },
+        pageSpec: {
+          type: 'string',
+          description: 'Khusus targetFormat="split_pdf": rentang halaman mis. "1-3" atau "2,4,6".'
+        }
+      },
+      required: ['targetFormat']
+    }
+  },
   {
     type: 'function',
     name: 'creative_generate_pptx',

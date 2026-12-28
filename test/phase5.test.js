@@ -238,7 +238,9 @@ test('FileConverter: intent detector, imageToPdf, splitPdf, LibreOffice officeTo
     // 1. Intent detector & page range parser
     assert.deepEqual(parsePageRanges('1-2, 4, 2', 10), [1, 2, 4]);
     assert.equal(detectConversionIntent('@628111 ubah ke pdf', { mediaKind: 'document', fileName: 'Makalah.docx' })?.intent, 'to_pdf');
+    assert.equal(detectConversionIntent('tolong jadikan pdf jangan ubah isinya', { mediaKind: 'document', fileName: 'Makalah.docx' })?.intent, 'to_pdf');
     assert.equal(detectConversionIntent('rubah jadi word dong', { mediaKind: 'document', fileName: 'Laporan.pdf' })?.intent, 'to_docx');
+    assert.equal(detectConversionIntent('jadikan word aja tapi jangan ubah apapun', { mediaKind: 'document', fileName: 'Laporan.pdf' })?.intent, 'to_docx');
     assert.equal(detectConversionIntent('jadiin pdf', { mediaKind: 'image', fileName: 'foto.jpg' })?.intent, 'image_to_pdf');
     assert.deepEqual(
       detectConversionIntent('ambil halaman 1-3', { mediaKind: 'document', fileName: 'Buku.pdf' }),
