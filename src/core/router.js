@@ -806,8 +806,35 @@ export class SuperBotRouter {
         return { ok: false, error: resolved.error };
       }
 
-      // Kontak tersimpan di Buku Kontak atau Grup WA aktif -> LANGSUNG KIRIM tanpa tanya YA!
-      if (resolved.trusted) {
+      // Guard anti-salah kirim: direct-send (tanpa YA) HANYA jika target tersimpan/grup DAN
+      // pesan user saat ini memang secara eksplisit menyebut nama kontak/grup/nomor tujuan (bukan konteks upload Ilmu 2!).
+      const userTextLower = String(ctx?.userText || '').toLowerCase();
+      const targetExplicitlyNamed = (() => {
+        if (!userTextLower) return true; // Pemanggilan tool langsung / unit test
+        if (/\b(?:ilmu\s*2|ilmu2|siakad|moodle|submission)\b/i.test(userTextLower) && !/\b(?:grup|group|wa|whatsapp)\b/i.test(userTextLower)) {
+          return false;
+        }
+        const labelClean = String(resolved.label || '')
+          .toLowerCase()
+          .replace(/^grup\s*"?|"$/g, '')
+          .replace(/\s*\(\d+\)\s*$/, '')
+          .trim();
+        const rawTargetLower = String(args.target || '').toLowerCase().trim();
+        const candidateNames = [
+          labelClean,
+          rawTargetLower,
+          ...(Array.isArray(resolved.contact?.aliases) ? resolved.contact.aliases.map((a) => String(a).toLowerCase()) : [])
+        ].filter((s) => s.length >= 2);
+        if (candidateNames.some((n) => userTextLower.includes(n))) return true;
+        // Cek kecocokan minimal 1 kata bermakna dari nama grup/kontak (panjang >= 3 huruf)
+        const tokens = labelClean.split(/\s+/).filter((t) => t.length >= 3);
+        if (tokens.some((t) => userTextLower.includes(t))) return true;
+        if (resolved.isGroup && /\b(?:grup|group)\b/i.test(userTextLower)) return true;
+        return false;
+      })();
+
+      // Kontak tersimpan di Buku Kontak atau Grup WA aktif (yang disebut eksplisit) -> LANGSUNG KIRIM tanpa tanya YA!
+      if (resolved.trusted && targetExplicitlyNamed) {
         try {
           await this.waComms.sendOutboundText({
             targetJid: resolved.jid,
@@ -1698,7 +1725,7 @@ export class SuperBotRouter {
         text: prompt,
         media,
         modeName: MENU_MODES[this.menuManager.getActiveMode(chatJid)]?.name,
-        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: media })
+        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: media, userText: trimmed })
       });
     } finally {
       media?.cleanup?.();
@@ -3416,7 +3443,7 @@ export class SuperBotRouter {
         modeName: MENU_MODES[activeMode]?.name,
         location: inspected.location,
         contacts: inspected.contacts,
-        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: downloadedMedia })
+        executeTool: (name, args) => this.executeTool(chatJid, name, args, { referenceMedia: downloadedMedia, userText: text })
       });
     } finally {
       downloadedMedia?.cleanup?.();

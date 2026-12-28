@@ -313,13 +313,29 @@ test('SuperBotRouter Tahap 2: /alarm, /autoreply, & Approval Level 2 untuk WA Ou
       '120363999@g.us': { id: '120363999@g.us', subject: 'pohon biji satu', participants: [] }
     });
     waComms.lastOutboundAt = 0;
-    const directGroupReq = await router.executeTool(chatJid, 'wa_request_send_message', {
-      target: 'grup pohon biji satu',
-      message: 'Deadline besok ya!'
-    });
+    const directGroupReq = await router.executeTool(
+      chatJid,
+      'wa_request_send_message',
+      { target: 'grup pohon biji satu', message: 'Deadline besok ya!' },
+      { userText: 'ingetin ke grup pohon biji satu' }
+    );
     assert.equal(directGroupReq.sentDirectly, true);
     assert.equal(sentWa.length, 3);
     assert.equal(sentWa[2].jid, '120363999@g.us');
+
+    // Guard anti-salah kirim: jika user bicara konteks "ilmu 2" / tidak menyebut nama grup, JANGAN auto-send ke grup!
+    waComms.lastOutboundAt = 0;
+    const accidentalGroupReq = await router.executeTool(
+      chatJid,
+      'wa_request_send_message',
+      { target: 'pohon biji satu', message: 'Ralat nama file' },
+      { userText: 'file buat ilmu 2' }
+    );
+    assert.equal(accidentalGroupReq.sentDirectly, undefined);
+    assert.equal(accidentalGroupReq.awaitingConfirmation, true);
+    assert.equal(sentWa.length, 3);
+    // Bersihkan pending approval agar tidak mengganggu test berikutnya
+    approvalGate.clearAll();
 
     // 3c. Auto-import kontak massal via file .vcf (iPhone/Google Contacts) & kartu kontak WA
     const sampleVcf = [

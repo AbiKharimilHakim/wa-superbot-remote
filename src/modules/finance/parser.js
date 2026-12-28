@@ -28,8 +28,8 @@ const EXPENSE_OVERRIDE_RE = /\b(beli|bayar|kasih|kirim|transfer\s+ke|tf\s+ke|sed
 const URL_RE = /(?:https?:\/\/|www\.)/i;
 const CLOCK_TIME_RE = /\b(?:jam|pukul|alarm|bangunin|bangunkan|timer)\s+\d{1,2}(?:[:.]\d{2})?\b/i;
 const NON_FINANCE_LEADING_VERB_RE = /^(?:cek|cari|carikan|bangunin|bangunkan|pasang|atur|set|ubah|ganti|nyalain|nyalakan|matikan|matikin|kecilkan|kecilin|besarkan|besarin|naikkan|naikin|turunkan|turunin|jadikan|jadiin|buka|tutup|kirim|balas|ringkas|rangkum|jelasin|jelaskan|buat|buatin|buatkan|bikin|bikinin|edit|potong|kompres|gabung|gabungkan|transkrip|simpan|ingat|ingetin|ingatkan|jadwalkan|jadwal|download|unduh|upload|unggah|pantau|lacak|split\s+bill|forward|tolong|coba|apa|apakah|siapa|kapan|dimana|di\s+mana|bagaimana|gimana|kenapa|berapa|status|stop|pause|resume)\b/i;
-const NON_FINANCE_CONTEXT_ANYWHERE_RE = /\b(?:volume|vol|suara|sound|audio|speaker|youtube|yt|spotify|tiktok|instagram|ig|reels|lagu|musik|video|chrome|laptop|iphone|brightness|kecerahan|jadikan|jadiin|kecilkan|kecilin|besarkan|besarin|naikkan|naikin|turunkan|turunin|scroll|scrool|unmute|fullscreen|persen)\b|%/i;
-const NON_MONEY_BEFORE_TRAILING_NUM_RE = /\b(?:ilmu|jam|pukul|alarm|nomor|no|bab|pertemuan|modul|slide|halaman|hal|tahap|fase|gelombang|level|ios|android|versi|menu|opsi|pilihan|kelompok|kel|kelas|semester|smt|ruang|lantai|gedung|tanggal|tgl|bulan|tahun|menit|detik|hari|minggu|orang|kali|nomor\s+hp|volume|vol|suara|nya)\s*$/i;
+const NON_FINANCE_CONTEXT_ANYWHERE_RE = /\b(?:volume|vol|suara|sound|audio|speaker|youtube|yt|spotify|tiktok|instagram|ig|reels|lagu|musik|video|chrome|laptop|iphone|brightness|kecerahan|jadikan|jadiin|kecilkan|kecilin|besarkan|besarin|naikkan|naikin|turunkan|turunin|scroll|scrool|unmute|fullscreen|persen|nama\s+file|ganti\s+nama|rename|submission|ilmu\s*2|upload|unggah|kumpul\s+tugas|kelompok|pdf|docx|pptx|sql|zip)\b|%/i;
+const NON_MONEY_BEFORE_TRAILING_NUM_RE = /(?:^|[\s_\-/])(?:ilmu|jam|pukul|alarm|nomor|no|bab|pertemuan|modul|slide|halaman|hal|tahap|fase|gelombang|level|ios|android|versi|menu|opsi|pilihan|kelompok|kel|kelas|semester|smt|ruang|lantai|gedung|tanggal|tgl|bulan|tahun|menit|detik|hari|minggu|orang|kali|nomor\s+hp|volume|vol|suara|file|nya)\s*$/i;
 const NON_MONEY_AFTER_LEADING_NUM_RE = /^(?:jam|menit|detik|hari|minggu|bulan|tahun|orang|slide|halaman|file|pdf|foto|video|klip|lomba|hackathon|beasiswa|magang|email|pesan|grup|kali|persen|%|mb|gb|kb|px|fps)\b/i;
 
 /**
@@ -100,11 +100,15 @@ export function inferTransactionType(keterangan, sign) {
   return 'Keluar';
 }
 
-function isLikelyNonFinanceText(cleanedBody, { hasExplicitCurrencyHint, position, keterangan, financeMode }) {
+function isLikelyNonFinanceText(cleanedBody, { hasExplicitCurrencyHint, position, keterangan, financeMode, rawNumber = '' }) {
   if (URL_RE.test(cleanedBody)) {
     return true;
   }
   if (CLOCK_TIME_RE.test(cleanedBody)) {
+    return true;
+  }
+  // Angka diawali 0 tanpa satuan uang jelas (mis. "02", "01", "09" dari "Kelompok 02" / tanggal) BUKAN nominal Rupiah!
+  if (!hasExplicitCurrencyHint && /^0\d+$/.test(String(rawNumber || '').trim())) {
     return true;
   }
   // Jika pengguna memakai satuan uang jelas (Rp/rb/k/jt/+/-) atau eksplisit berada di Mode Keuangan,
@@ -177,7 +181,8 @@ function parseSingleTransactionBlock(explicitTipe, bodyText, rawText, { financeM
       hasExplicitCurrencyHint,
       position: 'leading',
       keterangan,
-      financeMode
+      financeMode,
+      rawNumber: leadingMatch[3]
     });
 
     if (!blocked && nominal && (explicitTipe || keterangan.length > 0 || hasExplicitCurrencyHint)) {
@@ -211,7 +216,8 @@ function parseSingleTransactionBlock(explicitTipe, bodyText, rawText, { financeM
       hasExplicitCurrencyHint,
       position: 'trailing',
       keterangan,
-      financeMode
+      financeMode,
+      rawNumber: trailingMatch[3]
     });
 
     if (!blocked && nominal && (explicitTipe || keterangan.length > 0)) {

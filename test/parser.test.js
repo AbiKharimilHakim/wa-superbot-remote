@@ -193,7 +193,12 @@ test('anti-bentrok: parser keuangan tidak salah tangkap perintah multitasking no
     'volume yt jadikan 100',
     'suara 50%',
     'kecilkan suara 15',
-    'youtube episode 12'
+    'youtube episode 12',
+    'eh nama file nya ganti semua 25000000001_Kelompok 02',
+    'file buat ilmu 2',
+    'kirim dulu itu ke ilmu 2',
+    'laporan_kelompok 05',
+    'tugas bab 03'
   ];
 
   for (const sample of nonFinanceSamples) {

@@ -66,16 +66,26 @@ function rememberSentId(id) {
   }
 }
 
+function sanitizeWhatsAppLinks(rawText) {
+  // WhatsApp tidak merender markdown [Label](https://...) -> ubah otomatis jadi teks + URL mentah yang bisa diklik
+  return String(rawText || '').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, url) => {
+    const cleanLabel = String(label || '').trim();
+    if (!cleanLabel || cleanLabel === url) return url;
+    return `${cleanLabel}: ${url}`;
+  });
+}
+
 async function sendTextMessage(sock, remoteJid, text, quotedMsg) {
   if (!sock || !remoteJid || !text) return null;
+  const cleanText = sanitizeWhatsAppLinks(text);
   const sent = await sock.sendMessage(
     remoteJid,
-    { text },
+    { text: cleanText },
     quotedMsg ? { quoted: quotedMsg } : undefined
   );
   const sentId = sent?.key?.id;
   rememberSentId(sentId);
-  menuManager.rememberMessage(remoteJid, sentId, text);
+  menuManager.rememberMessage(remoteJid, sentId, cleanText);
   return sent;
 }
 
