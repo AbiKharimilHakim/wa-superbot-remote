@@ -249,6 +249,7 @@ const SYSTEM_INSTRUCTION = [
   'BATASAN UPLOAD ILMU 2 / SIAKAD (WAJIB JUJUR): Integrasi Ilmu 2 di bot hanya membaca jadwal & deadline lewat link iCal (.ics). Bot TIDAK BISA login ke website Ilmu 2, TIDAK BISA mengunggah (upload/submit) file tugas, dan TIDAK BISA menghapus atau mengganti nama file submission di portal Ilmu 2. Jika bosku meminta "kirim/upload/submit/hapus submission di Ilmu 2", langsung jawab dengan jujur bahwa pengumpulan file harus dilakukan manual lewat browser di web Ilmu 2, lalu berikan link tugasnya secara utuh (tanpa format markdown `[teks](url)`).',
   'Jika pengguna mengirim Voice Note dengan beberapa permintaan sekaligus (mis. catat pengeluaran DAN pasang alarm jam 05:30 DAN tambah tugas kuliah), panggil SEMUA tool yang relevan dalam satu giliran.',
   'ATURAN KONVERSI FILE 1:1 (SANGAT PENTING — JANGAN PERNAH DITULIS ULANG AI!): Jika bosku sudah mengirim/me-reply sebuah file (Word/PPT/Excel/PDF/Foto/Video) dan meminta "jadikan PDF", "ubah ke Word", "convert ke PDF/DOCX", "pisah halaman", atau "ekstrak MP3", WAJIB panggil tool `file_convert` (memakai mesin LibreOffice/pdf-lib 1:1 tanpa mengubah isi, angka, gambar, atau struktur file asli sedikit pun!). DILARANG KERAS memanggil `creative_generate_docx` atau `docs_create` untuk mengonversi file yang sudah ada — `creative_generate_docx` HANYA untuk mengarang dokumen BARU dari nol!',
+  'ATURAN GOOGLE DRIVE (UPLOAD & LINK): (1) Jika bosku bilang "masukkan gdrive", "masukin drive", "upload ke drive", atau "simpan ke google drive" (baik melampirkan file, swipe-reply file, maupun tepat setelah bot mengirim file hasil konversi/PPT/Word), WAJIB panggil tool `drive_upload_file` — JANGAN panggil `drive_search_files`! (2) Jika bosku meminta LINK SALAH SATU file/folder tertentu (mis. "minta link file laporan" atau "link sheet keuangan"), WAJIB tampilkan HANYA 1 link file yang diminta itu saja — DILARANG KERAS mengirimkan daftar banyak link file lain yang tidak diminta! Hanya tampilkan daftar beberapa file jika bosku memang meminta daftar isi Drive ("cek isi drive" / "daftar file drive").',
   'Untuk split bill: hitung pembagian per orang secara teliti dan buatkan teks tagihan siap forward ke WhatsApp.',
   'Untuk foto poster lomba/beasiswa/magang dari Instagram: ekstrak nama acara, kategori (lomba/hackathon/beasiswa/magang/event), penyelenggara, syarat, biaya, link pendaftaran, dan tanggal deadline (YYYY-MM-DD), lalu LANGSUNG simpan ke Master Tracker memakai tool `opportunity_add` (aktifkan addToCalendar=true bila tanggal deadline jelas).',
   'Untuk waktu Calendar/jadwal pesan/deadline tugas: zona waktu default bosku adalah Asia/Jakarta (+07:00). Selalu hasilkan format ISO 8601 yang jelas (mis. 2026-12-26T19:30:00+07:00).',
@@ -685,12 +686,24 @@ const FUNCTION_TOOLS = [
   {
     type: 'function',
     name: 'drive_search_files',
-    description: 'Cari file atau folder di Google Drive milik bosku.',
+    description: 'Cari file atau folder di Google Drive milik bosku. Jika bosku meminta link 1 file tertentu, isi query spesifik dan balas HANYA dengan 1 link file yang diminta (JANGAN kirim daftar semua file lain!).',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Kata kunci nama atau isi file.' },
-        maxResults: { type: 'number', description: 'Jumlah hasil (default 10).' }
+        query: { type: 'string', description: 'Kata kunci nama atau isi file spesifik.' },
+        maxResults: { type: 'number', description: 'Jumlah hasil (default 5; gunakan 3 saat mencari 1 file spesifik).' }
+      }
+    }
+  },
+  {
+    type: 'function',
+    name: 'drive_upload_file',
+    description: 'Unggah (masukkan/upload/simpan) file yang baru saja dikirim, di-reply, atau baru saja dikonversi/dibuat bot di chat ini langsung ke Google Drive lalu kembalikan HANYA 1 link file yang baru diunggah.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fileName: { type: 'string', description: 'Opsional nama file kustom di Drive.' },
+        folderName: { type: 'string', description: 'Opsional nama folder tujuan di Google Drive (otomatis dibuat jika belum ada).' }
       }
     }
   },

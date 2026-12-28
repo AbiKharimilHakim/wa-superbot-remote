@@ -233,11 +233,16 @@ test('SuperBotRouter Tahap 2: /alarm, /autoreply, & Approval Level 2 untuk WA Ou
       sendRawMessage: async (jid, text) => sentWa.push({ jid, text }),
       sendRawDocument: async () => {}
     });
+    const uploadedDrive = [];
     const mockGoogleHub = {
       isConfigured: () => true,
       sendEmail: async (args) => {
         sentMail.push(args);
         return { ok: true, to: args.to, subject: args.subject };
+      },
+      uploadDriveFile: async (args) => {
+        uploadedDrive.push(args);
+        return { id: 'drv-1', name: args.fileName, webViewLink: 'https://drive.google.com/file/d/drv-1/view' };
       }
     };
     const mockSheets = { isConfigured: () => false };
@@ -474,6 +479,22 @@ test('SuperBotRouter Tahap 2: /alarm, /autoreply, & Approval Level 2 untuk WA Ou
     const mailConfirm = await router.route({ chatJid, inspected: { kind: 'text', text: 'ya', hasMedia: false } });
     assert.ok(mailConfirm.includes('Email berhasil dikirim'));
     assert.equal(sentMail.length, 1);
+
+    // 5. Fast-Path "masukkan gdrive" mengunggah file hasil terakhir (bukan daftar semua link Drive!)
+    router.rememberRecentMedia(chatJid, {
+      buffer: Buffer.from('DOCX_BYTES'),
+      fileName: 'LAPORAN_BASIS_DATA.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      kind: 'document'
+    });
+    const upReply = await router.route({
+      chatJid,
+      inspected: { kind: 'text', text: 'masukkan gdrive', hasMedia: false }
+    });
+    assert.equal(uploadedDrive.length, 1);
+    assert.equal(uploadedDrive[0].fileName, 'LAPORAN_BASIS_DATA.docx');
+    assert.ok(upReply.includes('Berhasil dimasukkan ke Google Drive'));
+    assert.ok(upReply.includes('https://drive.google.com/file/d/drv-1/view'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

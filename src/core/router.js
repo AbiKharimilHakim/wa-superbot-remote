@@ -745,6 +745,55 @@ export class SuperBotRouter {
       return { ok: true, folder };
     }
 
+    if (name === 'drive_upload_file') {
+      if (!this.googleHub?.isConfigured?.()) {
+        return { ok: false, error: 'Google Drive belum terhubung.' };
+      }
+      const sourceMedia =
+        (ctx?.sourceMedia?.buffer ? ctx.sourceMedia : null) ||
+        this.getRecentMedia(chatJid);
+      if (!sourceMedia?.buffer) {
+        return { ok: false, error: 'Tidak ada file yang ditemukan untuk diunggah. Kirim atau swipe-reply filenya lalu bilang "masukkan gdrive".' };
+      }
+
+      let folderId;
+      let folderLabel = '';
+      if (args.folderName) {
+        const cleanFolder = String(args.folderName).trim();
+        const found = await this.googleHub.searchDriveFiles({ query: cleanFolder, maxResults: 5 }).catch(() => []);
+        const matchFolder = found.find(
+          (f) => f.mimeType === 'application/vnd.google-apps.folder' && f.name.toLowerCase() === cleanFolder.toLowerCase()
+        ) || found.find((f) => f.mimeType === 'application/vnd.google-apps.folder');
+        if (matchFolder) {
+          folderId = matchFolder.id;
+          folderLabel = matchFolder.name;
+        } else {
+          const created = await this.googleHub.createDriveFolder({ name: cleanFolder });
+          folderId = created.id;
+          folderLabel = created.name;
+        }
+      }
+
+      const finalName = String(args.fileName || sourceMedia.fileName || `upload-${Date.now()}`).trim();
+      const uploaded = await this.googleHub.uploadDriveFile({
+        buffer: sourceMedia.buffer,
+        fileName: finalName,
+        mimeType: sourceMedia.mimeType || 'application/octet-stream',
+        ...(folderId ? { folderId } : {})
+      });
+      const sizeKb = Math.max(1, Math.round(sourceMedia.buffer.length / 1024));
+      return {
+        ok: true,
+        file: uploaded,
+        directReply: [
+          '✅ *Berhasil dimasukkan ke Google Drive!*',
+          `• File   : *${uploaded.name}* (${sizeKb} KB)`,
+          folderLabel ? `• Folder : *${folderLabel}*` : '',
+          `• Link   : ${uploaded.webViewLink}`
+        ].filter(Boolean).join('\n')
+      };
+    }
+
     if (name === 'calendar_list_events') {
       if (!this.googleHub) return { ok: false, error: 'Modul Google Hub tidak aktif.' };
       const events = await this.googleHub.listCalendarEvents({ days: args.days || 7 });
@@ -1343,6 +1392,7 @@ export class SuperBotRouter {
         referenceMedia: refMedia
       });
       if (this.sendDocumentToChat) {
+        this.rememberRecentMedia(chatJid, { buffer: res.buffer, fileName: res.fileName, mimeType: res.mimeType, kind: 'document' });
         const styleTag = res.matchedFromReference ? ' · ✨ Style Match dari Referensi' : (res.styleUsed ? ` · ${res.styleUsed}` : '');
         await this.sendDocumentToChat(chatJid, {
           buffer: res.buffer,
@@ -1371,6 +1421,7 @@ export class SuperBotRouter {
         referenceMedia: refMedia
       });
       if (this.sendDocumentToChat) {
+        this.rememberRecentMedia(chatJid, { buffer: res.buffer, fileName: res.fileName, mimeType: res.mimeType, kind: 'document' });
         const styleTag = res.matchedFromReference ? ' · ✨ Style Match dari Referensi' : '';
         await this.sendDocumentToChat(chatJid, {
           buffer: res.buffer,
@@ -3221,6 +3272,15 @@ export class SuperBotRouter {
   }
 
   async deliverConvertedFile(chatJid, out) {
+    // Simpan file hasil konversi ke cache terbaru agar perintah lanjutan seperti "masukkan gdrive" langsung mengunggah file hasil ini!
+    if (out?.buffer) {
+      this.rememberRecentMedia(chatJid, {
+        buffer: out.buffer,
+        fileName: out.fileName || 'hasil-konversi',
+        mimeType: out.mimeType || 'application/octet-stream',
+        kind: out.sendType === 'audio' ? 'audio' : (out.sendType === 'video' || out.sendType === 'video_with_srt' ? 'video' : 'document')
+      });
+    }
     if (out.sendType === 'video_with_srt') {
       if (out.buffer && this.sendVideoToChat) {
         await this.sendVideoToChat(chatJid, {
@@ -3499,6 +3559,43 @@ export class SuperBotRouter {
       });
       if (convResult) {
         return typeof convResult === 'string' ? convResult : null;
+      }
+    }
+
+    // 8c. Jalur Cepat Upload ke Google Drive ("masukkan gdrive", "upload ke drive", "simpan ke gdrive")
+    if (text && this.googleHub?.isConfigured?.()) {
+      const uploadDriveMatch = text.match(/^(?:tolong\s+)?(?:masukk?an|masukin|upload|unggah|simpan|taruh|pindahkan|pindahin)\s+(?:file\s+(?:ini|tadi|itu)\s+)?(?:ke\s+)?(?:google\s*drive|g-?drive|drive)(?:\s+(?:di\s+)?folder\s+(.+))?$/i);
+      if (uploadDriveMatch && (inspected.hasMedia || inspected.quoted?.hasMedia || this.getRecentMedia(chatJid))) {
+        let targetMedia = null;
+        let shouldCleanup = false;
+        try {
+          if (inspected.hasMedia) {
+            const res = await downloadMedia();
+            if (!res?.ok) return `⚠️ ${res?.reason || 'Gagal mengunduh file.'}`;
+            targetMedia = res;
+            shouldCleanup = true;
+          } else if (inspected.quoted?.hasMedia && typeof downloadQuotedMedia === 'function') {
+            const res = await downloadQuotedMedia();
+            if (!res?.ok) return `⚠️ ${res?.reason || 'Gagal mengunduh file yang dibalas.'}`;
+            targetMedia = res;
+            shouldCleanup = true;
+          } else {
+            targetMedia = this.getRecentMedia(chatJid);
+          }
+
+          if (targetMedia?.buffer) {
+            const folderName = (uploadDriveMatch[1] || '').trim();
+            const upRes = await this.executeTool(
+              chatJid,
+              'drive_upload_file',
+              folderName ? { folderName } : {},
+              { sourceMedia: targetMedia, userText: text }
+            );
+            return upRes.directReply || (upRes.ok ? '✅ Berhasil diunggah ke Google Drive!' : `⚠️ ${upRes.error}`);
+          }
+        } finally {
+          if (shouldCleanup) targetMedia?.cleanup?.();
+        }
       }
     }
 
