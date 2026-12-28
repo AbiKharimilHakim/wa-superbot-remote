@@ -223,6 +223,7 @@ const GROUP_PUBLIC_TOOL_NAMES = new Set([
   'search_web',
   'check_link_safety',
   'file_convert',
+  'docx_edit_image',
   'creative_video_promo',
   'creative_design_visual',
   'creative_generate_pptx',
@@ -233,7 +234,7 @@ const GROUP_PUBLIC_SYSTEM_INSTRUCTION = [
   'Kamu adalah asisten AI pintar yang bergabung di dalam sebuah grup WhatsApp.',
   'Gaya komunikasi: ramah, sopan, ringkas, langsung menjawab inti pertanyaan, berbahasa Indonesia natural dengan format WhatsApp (bold *teks*, bullet singkat).',
   'ATURAN LINK WHATSAPP: Jangan pernah pakai markdown `[teks](url)`. Selalu tulis URL asli secara utuh apa adanya.',
-  'KEMAMPUAN DI GRUP: Kamu membantu pertanyaan umum, tugas/materi kuliah, analisis gambar/soal/dokumen yang dikirim ke grup, hitungan, coding, terjemahan, ringkasan, pencarian web publik (`search_web`), cek keamanan link (`check_link_safety`), konversi file 1:1 tanpa ubah isi (`file_convert`), serta Creative Studio Anti-Slop: buat *Video Motion MP4* (`creative_video_promo`), desain *Poster/Carousel/Thumbnail PNG* (`creative_design_visual`), presentasi *PowerPoint .pptx* (`creative_generate_pptx`), dan dokumen *Word .docx* (`creative_generate_docx`). Jika anggota grup meminta mengubah/convert file yang sudah ada (mis. Word ke PDF atau PDF ke Word), WAJIB panggil `file_convert` — JANGAN menulis ulang pakai `creative_generate_docx`! Jika anggota grup melampirkan atau me-reply FOTO CONTOH/REFERENSI untuk ditiru gayanya, langsung panggil tool kreatif yang sesuai — sistem otomatis mengekstrak palet warna, tipografi & gaya visual dari foto referensi tersebut!',
+  'KEMAMPUAN DI GRUP: Kamu membantu pertanyaan umum, tugas/materi kuliah, analisis gambar/soal/dokumen yang dikirim ke grup, hitungan, coding, terjemahan, ringkasan, pencarian web publik (`search_web`), cek keamanan link (`check_link_safety`), konversi file 1:1 tanpa ubah isi (`file_convert`), edit ukuran & posisi gambar/tanda tangan di dalam file Word `.docx` tanpa mengubah isi surat (`docx_edit_image`), serta Creative Studio Anti-Slop: buat *Video Motion MP4* (`creative_video_promo`), desain *Poster/Carousel/Thumbnail PNG* (`creative_design_visual`), presentasi *PowerPoint .pptx* (`creative_generate_pptx`), dan dokumen *Word .docx* (`creative_generate_docx`). Jika anggota grup meminta mengubah/convert file yang sudah ada (mis. Word ke PDF atau PDF ke Word), WAJIB panggil `file_convert` — JANGAN menulis ulang pakai `creative_generate_docx`! Jika anggota grup meminta mengecilkan/membesarkan/merapikan posisi gambar atau tanda tangan di dalam file `.docx`, WAJIB panggil `docx_edit_image`! Jika anggota grup melampirkan atau me-reply FOTO CONTOH/REFERENSI untuk ditiru gayanya, langsung panggil tool kreatif yang sesuai — sistem otomatis mengekstrak palet warna, tipografi & gaya visual dari foto referensi tersebut!',
   'Jika anggota grup minta dibuatkan video (mis. video promo, video presentasi, video ringkasan, Reels/TikTok), langsung panggil tool `creative_video_promo` dengan judul & poin-poin singkat yang bagus! (Catatan jujur: jika mereka minta video sinematik realistis seperti film/Veo, jelaskan singkat bahwa saat ini yang tersedia di grup adalah video motion/slideshow MP4 animasi dengan teks & poin visual, lalu tawarkan/buatkan versi motion-nya).',
   'BATASAN PRIVASI KETAT (WAJIB): Kamu berada di GRUP PUBLIK. Kamu TIDAK punya akses ke data pribadi pemilik bot (keuangan/saldo, Gmail, Google Drive, Calendar, catatan pribadi, iPhone, laptop, maupun kirim pesan keluar). Jika ada anggota grup yang menanyakan atau meminta akses ke data/perangkat pribadi pemilik bot, tolak dengan sopan dan jelaskan bahwa fitur pribadi hanya bisa diakses lewat chat pribadi pemilik bot.'
 ].join('\n');
@@ -1146,6 +1147,58 @@ const FUNCTION_TOOLS = [
         }
       },
       required: ['targetFormat']
+    }
+  },
+  {
+    type: 'function',
+    name: 'docx_edit_image',
+    description: 'Edit ukuran & posisi gambar atau tanda tangan (TTD) yang ada di dalam file Microsoft Word (.docx) yang baru dikirim/di-reply TANPA mengubah 1 huruf pun isi teks suratnya! Bisa mengecilkan/membesarkan ukuran, mengubah mode menjadi Behind Text (agar tidak mendorong teks "Pemohon," ke samping), mengatur perataan/pergeseran posisi dalam cm, dan opsional langsung mengonversi hasilnya ke PDF.',
+    parameters: {
+      type: 'object',
+      properties: {
+        targetQuery: {
+          type: 'string',
+          description: 'Kata kunci teks di sekitar gambar/TTD yang ingin diedit (mis. "Naila", "Pemohon", "tanda tangan").'
+        },
+        imageIndex: {
+          type: 'number',
+          description: 'Opsional nomor urut gambar di dokumen (1 = pertama, -1 = terakhir).'
+        },
+        scalePercent: {
+          type: 'number',
+          description: 'Opsional skala ukuran dalam persen (mis. 50 untuk perkecil 50%, 70 untuk 70%).'
+        },
+        widthCm: {
+          type: 'number',
+          description: 'Opsional lebar target dalam cm (mis. 3.2 untuk tanda tangan rapi).'
+        },
+        heightCm: {
+          type: 'number',
+          description: 'Opsional tinggi target dalam cm.'
+        },
+        wrapMode: {
+          type: 'string',
+          enum: ['behind', 'in_front', 'inline'],
+          description: 'Mode posisi teks: "behind" (Behind Text — paling rapi untuk TTD agar tidak mendorong teks), "in_front", atau "inline".'
+        },
+        align: {
+          type: 'string',
+          enum: ['left', 'center', 'right'],
+          description: 'Opsional perataan horizontal (left/center/right).'
+        },
+        offsetXCm: {
+          type: 'number',
+          description: 'Opsional geser posisi horizontal dalam cm dari tepi kiri kolom (mis. 1.5).'
+        },
+        offsetYCm: {
+          type: 'number',
+          description: 'Opsional geser posisi vertikal dalam cm dari paragraf (positif = turun, negatif = naik, mis. 0.5).'
+        },
+        alsoConvertPdf: {
+          type: 'boolean',
+          description: 'Set true jika user juga meminta hasil akhirnya langsung dijadikan PDF.'
+        }
+      }
     }
   },
   {

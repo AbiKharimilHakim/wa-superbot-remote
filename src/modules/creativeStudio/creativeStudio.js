@@ -12,6 +12,7 @@ import { DesignStudio } from './designStudio.js';
 import { VideoEngine } from './videoEngine.js';
 import { ContentPublisher } from './contentPublisher.js';
 import { FileConverter } from './fileConverter.js';
+import { inspectDocxImages, editDocxImage } from './docxImageEditor.js';
 
 export class CreativeStudio {
   constructor({ config = {}, store, browserCloud = null, brain = null, iosBridge = null, fetchImpl = fetch, execFileImpl } = {}) {
@@ -22,6 +23,7 @@ export class CreativeStudio {
     this.video = new VideoEngine({ config, browserCloud, brain, ...(execFileImpl ? { execFileImpl } : {}) });
     this.content = new ContentPublisher({ config, store, brain, iosBridge, fetchImpl });
     this.converter = new FileConverter({ config, ...(execFileImpl ? { execFileImpl } : {}) });
+    this.docxEditor = { inspectDocxImages, editDocxImage };
   }
 
   async init() {
@@ -34,6 +36,7 @@ export class CreativeStudio {
   getStatusSummary() {
     return {
       pptxDocxCsvReady: true,
+      docxImageEditorReady: true,
       design: this.design.getStatusSummary(),
       video: this.video.getStatusSummary(),
       converter: this.converter.getStatusSummary(),
@@ -42,4 +45,4 @@ export class CreativeStudio {
   }
 }
 
-export { DocGenerator, DesignStudio, VideoEngine, ContentPublisher, FileConverter };
+export { DocGenerator, DesignStudio, VideoEngine, ContentPublisher, FileConverter, inspectDocxImages, editDocxImage };

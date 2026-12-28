@@ -1380,6 +1380,75 @@ export class SuperBotRouter {
       }
     }
 
+    if (name === 'docx_edit_image') {
+      if (!this.creativeStudio?.docxEditor) return { ok: false, error: 'Modul Editor Gambar DOCX tidak aktif.' };
+      const sourceMedia =
+        (ctx?.sourceMedia?.buffer ? ctx.sourceMedia : null) ||
+        this.getRecentMedia(chatJid);
+      if (!sourceMedia?.buffer) {
+        return { ok: false, error: 'Belum ada file Word (.docx) yang ditemukan. Kirim atau swipe-reply file .docx aslinya lalu suruh kecilkan/rapikan gambarnya ya bosku!' };
+      }
+      const lowerName = String(sourceMedia.fileName || '').toLowerCase();
+      if (!lowerName.endsWith('.docx') && !String(sourceMedia.mimeType || '').includes('wordprocessingml')) {
+        return {
+          ok: false,
+          error: `File "${sourceMedia.fileName}" bukan format Word (.docx). Kirim file .docx aslinya ya (atau ubah PDF ke Word dulu dengan ketik "jadikan word") supaya gambar/TTD bisa dikecilkan & digeser posisinya!`
+        };
+      }
+      try {
+        const edited = this.creativeStudio.docxEditor.editDocxImage({
+          buffer: sourceMedia.buffer,
+          fileName: sourceMedia.fileName,
+          targetQuery: args.targetQuery || '',
+          imageIndex: Number.isInteger(args.imageIndex) ? args.imageIndex : null,
+          scalePercent: args.scalePercent ?? null,
+          widthCm: args.widthCm ?? null,
+          heightCm: args.heightCm ?? null,
+          wrapMode: args.wrapMode || 'behind',
+          align: args.align || '',
+          offsetXCm: args.offsetXCm ?? null,
+          offsetYCm: args.offsetYCm ?? null
+        });
+        this.rememberRecentMedia(chatJid, {
+          buffer: edited.buffer,
+          fileName: edited.fileName,
+          mimeType: edited.mimeType,
+          kind: 'document'
+        });
+        if (this.sendDocumentToChat) {
+          await this.sendDocumentToChat(chatJid, {
+            buffer: edited.buffer,
+            fileName: edited.fileName,
+            mimeType: edited.mimeType,
+            caption: `✍️ *Gambar/TTD di Word dirapikan!* (Gambar #${edited.editedImageIndex}/${edited.totalImages})\n• Ukuran : ${edited.beforeSizeCm} → *${edited.afterSizeCm}*\n• Mode   : *${edited.wrapMode === 'behind' ? 'Behind Text' : edited.wrapMode}* (isi surat 100% utuh)`
+          });
+        }
+        if (args.alsoConvertPdf && this.creativeStudio.converter) {
+          const pdfOut = await this.creativeStudio.converter.officeToPdf({
+            buffer: edited.buffer,
+            fileName: edited.fileName
+          });
+          if (this.sendDocumentToChat) {
+            await this.sendDocumentToChat(chatJid, {
+              buffer: pdfOut.buffer,
+              fileName: pdfOut.fileName,
+              mimeType: pdfOut.mimeType,
+              caption: `📄 *Versi PDF hasil rapikan siap!* (\`${pdfOut.fileName}\` · ${pdfOut.sizeKb} KB)`
+            });
+          }
+        }
+        return {
+          ok: true,
+          fileName: edited.fileName,
+          beforeSizeCm: edited.beforeSizeCm,
+          afterSizeCm: edited.afterSizeCm,
+          directReply: `✅ Gambar #${edited.editedImageIndex} sudah dikecilkan & dirapikan (${edited.beforeSizeCm} → *${edited.afterSizeCm}*, mode *Behind Text*) tanpa mengubah isi surat! Kalau posisi masih perlu digeser sedikit, tinggal balas mis. _"geser turun 0.5 cm"_ atau _"geser kanan 1 cm"_.`
+        };
+      } catch (err) {
+        return { ok: false, error: err?.message || String(err) };
+      }
+    }
+
     const refMedia = ctx?.referenceMedia?.kind === 'image' ? ctx.referenceMedia : null;
 
     if (name === 'creative_generate_pptx') {
@@ -3730,6 +3799,61 @@ export class SuperBotRouter {
             });
             await this.deliverConvertedFile(groupJid, out);
             return { ok: true, fileName: out.fileName, directReply: `✅ Konversi 1:1 selesai tanpa mengubah isi! File *${out.fileName}* sudah dikirim ke grup.` };
+          }
+          if (toolName === 'docx_edit_image') {
+            if (!this.creativeStudio?.docxEditor) return { ok: false, error: 'Modul Editor Gambar DOCX tidak aktif.' };
+            const src = (downloadedMedia?.buffer ? downloadedMedia : null) || this.getRecentMedia(groupJid);
+            if (!src?.buffer) return { ok: false, error: 'Belum ada file Word (.docx) yang ditemukan. Kirim atau swipe-reply file .docx aslinya sambil tag saya ya!' };
+            const lowerName = String(src.fileName || '').toLowerCase();
+            if (!lowerName.endsWith('.docx') && !String(src.mimeType || '').includes('wordprocessingml')) {
+              return { ok: false, error: `File "${src.fileName}" bukan .docx. Kirim file Word (.docx) aslinya (atau reply file PDF sambil ketik "@bot jadikan word" dulu) baru kecilkan/geser TTD-nya ya!` };
+            }
+            const edited = this.creativeStudio.docxEditor.editDocxImage({
+              buffer: src.buffer,
+              fileName: src.fileName,
+              targetQuery: toolArgs?.targetQuery || '',
+              imageIndex: Number.isInteger(toolArgs?.imageIndex) ? toolArgs.imageIndex : null,
+              scalePercent: toolArgs?.scalePercent ?? null,
+              widthCm: toolArgs?.widthCm ?? null,
+              heightCm: toolArgs?.heightCm ?? null,
+              wrapMode: toolArgs?.wrapMode || 'behind',
+              align: toolArgs?.align || '',
+              offsetXCm: toolArgs?.offsetXCm ?? null,
+              offsetYCm: toolArgs?.offsetYCm ?? null
+            });
+            this.rememberRecentMedia(groupJid, {
+              buffer: edited.buffer,
+              fileName: edited.fileName,
+              mimeType: edited.mimeType,
+              kind: 'document'
+            });
+            if (this.sendDocumentToChat) {
+              await this.sendDocumentToChat(groupJid, {
+                buffer: edited.buffer,
+                fileName: edited.fileName,
+                mimeType: edited.mimeType,
+                caption: `✍️ *Gambar/TTD dirapikan!* (${edited.beforeSizeCm} → *${edited.afterSizeCm}*, mode *Behind Text*, isi surat 100% utuh)`
+              });
+            }
+            if (toolArgs?.alsoConvertPdf && this.creativeStudio.converter) {
+              const pdfOut = await this.creativeStudio.converter.officeToPdf({
+                buffer: edited.buffer,
+                fileName: edited.fileName
+              });
+              if (this.sendDocumentToChat) {
+                await this.sendDocumentToChat(groupJid, {
+                  buffer: pdfOut.buffer,
+                  fileName: pdfOut.fileName,
+                  mimeType: pdfOut.mimeType,
+                  caption: `📄 *Versi PDF siap!* (\`${pdfOut.fileName}\` · ${pdfOut.sizeKb} KB)`
+                });
+              }
+            }
+            return {
+              ok: true,
+              fileName: edited.fileName,
+              directReply: `✅ Gambar #${edited.editedImageIndex} di *${src.fileName}* sudah dikecilkan (${edited.beforeSizeCm} → *${edited.afterSizeCm}*) dan diubah ke *Behind Text* tanpa mengubah isi teks surat! Kalau perlu geser sedikit, reply file ini lalu tag saya mis. _"geser turun 0.5 cm"_.`
+            };
           }
           // Creative Studio aman di grup (pakai tema editorial netral atau Style-Match dari foto referensi yang dikirim/di-reply!)
           const neutralBrandKit = {

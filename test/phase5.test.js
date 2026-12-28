@@ -392,6 +392,48 @@ test('FileConverter: intent detector, imageToPdf, splitPdf, LibreOffice officeTo
     });
     assert.ok(html.includes('#E11D48'));
     assert.ok(!html.includes('SuperBot Creative Studio'));
+
+    // 7. Editor Gambar/TTD di dalam .docx (tanpa mengubah 1 huruf pun isi surat!)
+    const { editDocxImage, inspectDocxImages } = await import('../src/modules/creativeStudio/docxImageEditor.js');
+    const AdmZip = (await import('adm-zip')).default;
+    const mockZip = new AdmZip();
+    const mockDocXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">',
+      '<w:body>',
+      '<w:p><w:r><w:t>Pemohon, Data</w:t></w:r></w:p>',
+      '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2160000" cy="1440000"/><wp:docPr id="1" name="TTD Pemohon"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData><a:xfrm><a:ext cx="2160000" cy="1440000"/></a:xfrm></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
+      '<w:p><w:r><w:t>Siti Rahma</w:t></w:r></w:p>',
+      '</w:body></w:document>'
+    ].join('');
+    mockZip.addFile('word/document.xml', Buffer.from(mockDocXml, 'utf8'));
+    const mockDocxBuf = mockZip.toBuffer();
+
+    const imgsBefore = inspectDocxImages(mockDocxBuf);
+    assert.equal(imgsBefore.length, 1);
+    assert.equal(imgsBefore[0].widthCm, 6);
+    assert.equal(imgsBefore[0].mode, 'inline');
+
+    const edited = editDocxImage({
+      buffer: mockDocxBuf,
+      fileName: 'Surat Rekomendasi.docx',
+      targetQuery: 'Siti',
+      widthCm: 3,
+      wrapMode: 'behind',
+      offsetYCm: 0.5
+    });
+    assert.equal(edited.ok, true);
+    assert.equal(edited.fileName, 'Surat Rekomendasi-rapi.docx');
+    assert.equal(edited.afterSizeCm, '3.00 × 2.00 cm');
+
+    const imgsAfter = inspectDocxImages(edited.buffer);
+    assert.equal(imgsAfter[0].widthCm, 3);
+    assert.equal(imgsAfter[0].mode, 'behind');
+    const outXml = new AdmZip(edited.buffer).getEntry('word/document.xml').getData().toString('utf8');
+    assert.ok(outXml.includes('Pemohon, Data'));
+    assert.ok(outXml.includes('Siti Rahma'));
+    assert.ok(outXml.includes('<wp:wrapNone/>'));
+    assert.ok(outXml.includes('behindDoc="1"'));
   } finally {
     cleanup();
   }
